@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "phishguard-enterprise"
+version = "1.0.0"
+description = "Cybersecurity phishing detection dashboard with ML, VirusTotal, RDAP, and CLI recon scanners"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.9"
+authors = [
+    {name = "PhishGuard Team", email = "team@phishguard.io"}
+]
+keywords = ["phishing", "security", "cybersecurity", "scanner", "malware", "virustotal"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Information Technology",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+    "Topic :: Internet :: WWW/HTTP",
+]
+dependencies = [
+    "PyQt6>=6.6.0",
+    "requests>=2.31.0",
+    "pandas>=2.0.0",
+    "numpy>=1.24.0",
+    "scikit-learn>=1.3.0",
+    "joblib>=1.3.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "black>=24.0.0",
+    "ruff>=0.4.0",
+    "mypy>=1.8.0",
+]
+extras = [
+    "dnspython>=2.4.0",
+    "python-whois>=0.7.0",
+    "shodan>=1.31.0",
+]
+
+[project.scripts]
+phishguard = "regexfunc:main"
+
+[tool.setuptools]
+py-modules = ["regexfunc", "scanners"]
+
+[tool.black]
+line-length = 120
+target-version = ["py39", "py310", "py311", "py312"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
