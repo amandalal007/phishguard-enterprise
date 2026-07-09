@@ -1,8 +1,9 @@
 
 
 import sys, base64, warnings, os, re, math, json, hashlib, ssl, socket, csv
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import urlparse
+from pathlib import Path
 
 # ── Auto-load .env file ────────────────────────────────────────────────────
 def _load_env():
@@ -23,7 +24,7 @@ _load_env()
 # ── Load additional scanners from scanners.py ───────────────────────────────
 def _load_scanners():
     import importlib.util as _iu
-    _sp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scanners.py")
+    _sp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "phisheyescanners.py")
     if not os.path.exists(_sp):
         return {}
     _sm = _iu.spec_from_file_location("scanners", _sp)
@@ -58,6 +59,7 @@ def _load_config():
             pass
     return defaults
 
+
 def _save_config(cfg):
     cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "phishguard_config.json")
     try:
@@ -90,7 +92,44 @@ def _save_session(url="", tab=0, geometry=None):
         pass
 
 
+# ── Scheduled Scans persistence ──────────────────────────────────────────────
+SCHEDULES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "phishguard_schedules.json")
+
+
+def _load_schedules():
+    """Load scheduled scan configurations from disk."""
+    if os.path.exists(SCHEDULES_PATH):
+        try:
+            with open(SCHEDULES_PATH) as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+
+def _save_schedules(schedules):
+    """Save scheduled scan configurations to disk."""
+    try:
+        with open(SCHEDULES_PATH, "w") as f:
+            json.dump(schedules, f, indent=2)
+    except Exception:
+        pass
+
+
 import requests
+import pandas as pd
+import numpy as np
+from abc import ABC, abstractmethod
+
+from sklearn.ensemble import GradientBoostingClassifier
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.pipeline import Pipeline, FeatureUnion
+from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.model_selection import cross_val_score
+from sklearn.metrics import classification_report
+import joblib
+
+warnings.filterwarnings("ignore")
 import pandas as pd
 import numpy as np
 from abc import ABC, abstractmethod
@@ -115,9 +154,23 @@ from PyQt6.QtWidgets import (
     QComboBox, QTextEdit, QSpinBox, QCheckBox, QGroupBox, QFormLayout,
     QStackedWidget, QToolButton, QDateTimeEdit, QTreeWidget, QTreeWidgetItem,
     QInputDialog, QStatusBar, QMenuBar, QMenu, QDialog,
-    QDialogButtonBox, QProgressDialog,
+    QDialogButtonBox, QProgressDialog, QTimeEdit,
 )
 from PyQt6.QtGui import QSystemTrayIcon
+
+# ── Scheduler (APScheduler) ────────────────────────────────────────────────
+try:
+    from apscheduler.schedulers.background import BackgroundScheduler
+    from apscheduler.triggers.cron import CronTrigger
+    from apscheduler.triggers.interval import IntervalTrigger
+    from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
+    APSCHEDULER_AVAILABLE = True
+except ImportError:
+    APSCHEDULER_AVAILABLE = False
+    BackgroundScheduler = None
+    CronTrigger = None
+    IntervalTrigger = None
+    SQLAlchemyJobStore = None
 
 import matplotlib
 matplotlib.use("QtAgg")
@@ -1667,6 +1720,29 @@ class SettingsTab(QWidget):
             QMessageBox.critical(self,"Webhook",f"Failed: {e}")
 
 
+# ── Webhook notification helper ─────────────────────────────────────────────
+def send_webhook_notification(webhook_url: str, title: str, message: str, color: str = ACCENT) -> bool:
+    """Send a formatted webhook notification to Slack/Discord/Teams."""
+    if not webhook_url:
+        return False
+    try:
+        payload = {
+            "embeds": [{
+                "title": title,
+                "description": message,
+                "color": int(color.lstrip("#"), 16) if color.startswith("#") else 0x3d7aed,
+                "timestamp": datetime.utcnow().isoformat(),
+                "footer": {"text": "PhishGuard Enterprise"},
+            }]
+        } if "discord" in webhook_url.lower() else {
+            "text": f"*{title}*\n{message}",
+        }
+        res = requests.post(webhook_url, json=payload, timeout=10)
+        return res.status_code in (200, 204)
+    except Exception:
+        return False
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # MAIN WINDOW — System Tray + Session Persistence
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1811,16 +1887,415 @@ class MainWindow(QMainWindow):
                                    self.shodan_scanner, self.sqli_scanner)
         self._history_tab = HistoryTab()
         self._settings_tab = SettingsTab(self._config, self._on_config_change)
+        self._schedule_tab = ScheduleTab(self._scan_tab, self._config)
 
         self._tabs = tabs  # Store reference for session restoration
         tabs.addTab(self._scan_tab, "    Scan")
         tabs.addTab(self._recon_tab, "    Recon")
         tabs.addTab(self._history_tab, "   History")
+        tabs.addTab(self._schedule_tab, "  Schedule")
         tabs.addTab(self._settings_tab, "   Settings")
         outer.addWidget(tabs)
 
     def _on_config_change(self, cfg):
         self._config = cfg
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# WEBHOOK NOTIFICATIONS
+# ─────────────────────────────────────────────────────────────────────────────
+def send_webhook_notification(webhook_url: str, result: dict, risk_score: int, target_url: str):
+    """Send a webhook notification for high-risk scan results."""
+    if not webhook_url:
+        return
+    
+    try:
+        # Determine risk level
+        if risk_score >= 70:
+            level = "🔴 HIGH RISK"
+            color = 0xff4b4b  # Red
+        elif risk_score >= 40:
+            level = "🟡 MEDIUM RISK"
+            color = 0xf5a623  # Yellow
+        else:
+            level = "🟢 LOW RISK"
+            color = 0x00d48a  # Green
+        
+        # Build summary from scan results
+        ml = result.get("ml", {})
+        vt = result.get("vt", {})
+        dom = result.get("dom", {})
+        ssl = result.get("ssl", {})
+        page = result.get("page", {})
+        
+        summary_lines = []
+        if ml.get("is_phishing"):
+            summary_lines.append(f"🤖 ML: Phishing detected ({ml.get('confidence', 0)}% confidence)")
+        else:
+            summary_lines.append(f"🤖 ML: Safe ({ml.get('confidence', 0)}% confidence)")
+        
+        if dom.get("suspicious"):
+            summary_lines.append(f"🕵️ Domain: Suspicious (age: {dom.get('age_days', 'N/A')} days)")
+        
+        vt_stats = vt.get("stats", {})
+        if vt_stats.get("malicious", 0) > 0:
+            summary_lines.append(f"🚨 VirusTotal: {vt_stats['malicious']} malicious engines")
+        
+        if ssl.get("is_expired") or ssl.get("is_self_signed"):
+            summary_lines.append("🔒 SSL: Expired or self-signed certificate")
+        
+        if page.get("indicators"):
+            summary_lines.append(f"📄 Page: {len(page['indicators'])} risk indicators")
+        
+        # Build payload (Discord/Slack compatible)
+        payload = {
+            "embeds": [{
+                "title": f"PhishGuard Scan Alert — {level}",
+                "description": f"Target: `{target_url}`\nRisk Score: **{risk_score}/100**\n\n" + "\n".join(summary_lines),
+                "color": color,
+                "footer": {"text": f"PhishGuard Enterprise • {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"},
+            }]
+        }
+        
+        # Slack-compatible fallback
+        if "slack" in webhook_url.lower() or "hooks.slack.com" in webhook_url:
+            slack_payload = {
+                "text": f"*PhishGuard Alert:* {level} for {target_url} (Score: {risk_score}/100)",
+                "attachments": [{
+                    "color": f"#{color:06x}",
+                    "fields": [{"title": k, "value": v, "short": True} for k, v in [
+                        ("ML Result", "Phishing" if ml.get("is_phishing") else "Safe"),
+                        ("Domain Age", f"{dom.get('age_days', 'N/A')} days"),
+                        ("VT Malicious", str(vt_stats.get("malicious", 0))),
+                        ("SSL Issues", "Yes" if (ssl.get("is_expired") or ssl.get("is_self_signed")) else "No"),
+                    ]],
+                }]
+            }
+            payload = slack_payload
+        
+        requests.post(webhook_url, json=payload, timeout=10)
+    except Exception:
+        pass  # Silent fail - don't break scan on webhook error
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SCHEDULE TAB
+# ─────────────────────────────────────────────────────────────────────────────
+class ScheduleTab(QWidget):
+    """Tab for managing scheduled scans with APScheduler."""
+    
+    def __init__(self, scan_tab_ref, config):
+        super().__init__()
+        self._scan_tab = scan_tab_ref
+        self._config = config
+        self._scheduler = None
+        self._schedules = _load_schedules()  # {schedule_id: {target, cron, enabled, notify, ...}}
+        self._init_scheduler()
+        self._build_ui()
+        self._load_schedules_to_ui()
+    
+    def _init_scheduler(self):
+        """Initialize APScheduler if available."""
+        if APSCHEDULER_AVAILABLE:
+            try:
+                jobstore_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "phishguard_jobs.sqlite")
+                jobstores = {"default": SQLAlchemyJobStore(url=f"sqlite:///{jobstore_path}")}
+                self._scheduler = BackgroundScheduler(jobstores=jobstores)
+                self._scheduler.start()
+                # Restore scheduled jobs
+                for sid, sched in self._schedules.items():
+                    if sched.get("enabled", True):
+                        self._add_job_to_scheduler(sid, sched)
+            except Exception as e:
+                print(f"[ScheduleTab] Scheduler init failed: {e}")
+                self._scheduler = None
+    
+    def _add_job_to_scheduler(self, schedule_id: str, sched: dict):
+        """Add a scheduled job to APScheduler."""
+        if not self._scheduler or not APSCHEDULER_AVAILABLE:
+            return
+        
+        target = sched.get("target", "")
+        cron_expr = sched.get("cron", "0 9 * * *")  # default 9 AM daily
+        notify = sched.get("notify", True)
+        
+        def run_scheduled_scan():
+            """Run the scan and send webhook if enabled."""
+            try:
+                # Run scan using the scan tab's logic
+                result = self._run_full_scan(target)
+                risk = self._calculate_risk(result)
+                if notify and self._config.get("webhook_url"):
+                    send_webhook_notification(self._config["webhook_url"], result, risk, target)
+            except Exception as e:
+                print(f"[Scheduled scan] Error: {e}")
+        
+        try:
+            # Parse cron expression (minute hour day month day_of_week)
+            parts = cron_expr.split()
+            if len(parts) == 5:
+                trigger = CronTrigger(
+                    minute=parts[0], hour=parts[1], day=parts[2],
+                    month=parts[3], day_of_week=parts[4]
+                )
+            else:
+                # Fallback to daily at 9 AM
+                trigger = CronTrigger(hour=9, minute=0)
+            
+            self._scheduler.add_job(
+                run_scheduled_scan,
+                trigger=trigger,
+                id=schedule_id,
+                replace_existing=True,
+                max_instances=1,
+            )
+        except Exception as e:
+            print(f"[ScheduleTab] Failed to add job {schedule_id}: {e}")
+    
+    def _remove_job_from_scheduler(self, schedule_id: str):
+        """Remove a job from APScheduler."""
+        if self._scheduler and APSCHEDULER_AVAILABLE:
+            try:
+                self._scheduler.remove_job(schedule_id)
+            except Exception:
+                pass
+    
+    def _run_full_scan(self, target_url: str) -> dict:
+        """Run all scanners on a target URL (blocking, for scheduled runs)."""
+        # Reuse the scan tab's scanners
+        nlp = self._scan_tab.nlp
+        vt = self._scan_tab.vt
+        dom = self._scan_tab.domain
+        
+        result = {
+            "ml": nlp.analyze(target_url),
+            "vt": vt.analyze(target_url),
+            "dom": dom.analyze(target_url),
+        }
+        
+        # Run additional scanners
+        for name, scanner in [
+            ("ssl", self._scan_tab.ssl_scanner),
+            ("dns", self._scan_tab.dns_scanner),
+            ("redirect", self._scan_tab.redirect_scanner),
+            ("urlhaus", self._scan_tab.urlhaus_scanner),
+            ("abuseipdb", self._scan_tab.abuseipdb_scanner),
+            ("whois", self._scan_tab.whois_scanner),
+            ("page", self._scan_tab.page_scanner),
+        ]:
+            if scanner:
+                try:
+                    result[name] = scanner.analyze(target_url)
+                except Exception as e:
+                    result[name] = {"error": str(e)}
+        
+        return result
+    
+    def _calculate_risk(self, result: dict) -> int:
+        """Calculate composite risk score (copied from ScanTab)."""
+        score = 0
+        ml = result.get("ml", {})
+        if ml.get("is_phishing"): score += int(ml.get("confidence", 0) * 0.35)
+        dom = result.get("dom", {})
+        if dom.get("suspicious"): score += 15
+        vt = result.get("vt", {})
+        if vt.get("stats"): score += min(vt["stats"].get("malicious", 0) * 3, 15)
+        ssl = result.get("ssl", {})
+        if ssl.get("is_expired") or ssl.get("is_self_signed"): score += 10
+        page = result.get("page", {})
+        score += min(len(page.get("indicators", [])) * 3, 15)
+        whois = result.get("whois", {})
+        if whois.get("age_days") is not None and whois["age_days"] < 30: score += 10
+        return min(score, 100)
+    
+    def _build_ui(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 20, 20, 20)
+        root.setSpacing(12)
+        
+        if not APSCHEDULER_AVAILABLE:
+            root.addWidget(_label(
+                "⚠ APScheduler not installed. Run: `pip install apscheduler`",
+                size=12, color=YELLOW
+            ))
+        
+        # Header
+        root.addWidget(_label("Scheduled Scans", size=18, bold=True))
+        root.addWidget(_label(
+            "Automatically scan targets on a cron schedule. High-risk results can trigger webhooks.",
+            size=12, color=TEXT_MID
+        ))
+        root.addWidget(_divider())
+        
+        # Add schedule form
+        form_frame = QFrame()
+        form_frame.setStyleSheet(f"QFrame {{ background:{BG_CARD}; border:1px solid {BORDER}; border-radius:8px; }}")
+        form_layout = QFormLayout(form_frame)
+        form_layout.setContentsMargins(16, 16, 16, 16)
+        form_layout.setSpacing(10)
+        
+        self.target_input = QLineEdit()
+        self.target_input.setPlaceholderText("https://example.com")
+        self.target_input.setMinimumHeight(36)
+        form_layout.addRow("Target URL:", self.target_input)
+        
+        self.cron_input = QLineEdit()
+        self.cron_input.setPlaceholderText("0 9 * * *  (daily at 9:00 AM)")
+        self.cron_input.setMinimumHeight(36)
+        self.cron_input.setText("0 9 * * *")
+        form_layout.addRow("Cron Expression:", self.cron_input)
+        
+        self.cron_help = _label(
+            "Format: minute hour day month day_of_week  •  * = any  •  Examples: 0 9 * * * = daily 9AM, 0 */6 * * * = every 6 hours",
+            size=10, color=TEXT_DIM
+        )
+        self.cron_help.setWordWrap(True)
+        form_layout.addRow("", self.cron_help)
+        
+        self.enabled_check = QCheckBox("Enabled")
+        self.enabled_check.setChecked(True)
+        form_layout.addRow("", self.enabled_check)
+        
+        self.notify_check = QCheckBox("Send webhook on high-risk findings")
+        self.notify_check.setChecked(True)
+        form_layout.addRow("", self.notify_check)
+        
+        btn_row = QHBoxLayout()
+        self.add_btn = QPushButton("  ➕  Add Schedule")
+        self.add_btn.setMinimumHeight(36)
+        self.add_btn.clicked.connect(self._add_schedule)
+        btn_row.addWidget(self.add_btn)
+        form_layout.addRow("", btn_row)
+        
+        root.addWidget(form_frame)
+        
+        # Schedule list
+        root.addWidget(_label("Active Schedules", size=13, bold=True, color=ACCENT))
+        
+        self.list_widget = QTableWidget()
+        self.list_widget.setColumnCount(6)
+        self.list_widget.setHorizontalHeaderLabels([
+            "ID", "Target", "Cron", "Enabled", "Notify", "Actions"
+        ])
+        self.list_widget.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.list_widget.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.list_widget.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.list_widget.setAlternatingRowColors(True)
+        root.addWidget(self.list_widget)
+        
+        # Control buttons
+        ctrl_row = QHBoxLayout()
+        self.refresh_btn = QPushButton("  🔄  Refresh")
+        self.refresh_btn.setObjectName("secondary")
+        self.refresh_btn.clicked.connect(self._load_schedules_to_ui)
+        ctrl_row.addWidget(self.refresh_btn)
+        ctrl_row.addStretch()
+        root.addLayout(ctrl_row)
+    
+    def _add_schedule(self):
+        target = self.target_input.text().strip()
+        cron = self.cron_input.text().strip()
+        enabled = self.enabled_check.isChecked()
+        notify = self.notify_check.isChecked()
+        
+        if not target:
+            QMessageBox.warning(self, "Schedule", "Enter a target URL.")
+            return
+        if not cron:
+            QMessageBox.warning(self, "Schedule", "Enter a cron expression.")
+            return
+        
+        # Validate cron format (basic)
+        parts = cron.split()
+        if len(parts) != 5:
+            QMessageBox.warning(self, "Schedule", "Cron expression must have 5 fields (minute hour day month day_of_week).")
+            return
+        
+        # Generate ID
+        schedule_id = f"sched_{int(datetime.now().timestamp())}"
+        
+        schedule = {
+            "id": schedule_id,
+            "target": target,
+            "cron": cron,
+            "enabled": enabled,
+            "notify": notify,
+            "created": datetime.now().isoformat(),
+        }
+        
+        self._schedules[schedule_id] = schedule
+        _save_schedules(self._schedules)
+        
+        # Add to scheduler
+        if enabled and self._scheduler:
+            self._add_job_to_scheduler(schedule_id, schedule)
+        
+        self._load_schedules_to_ui()
+        self.target_input.clear()
+        QMessageBox.information(self, "Schedule", f"Added schedule for {target}")
+    
+    def _load_schedules_to_ui(self):
+        self.list_widget.setRowCount(len(self._schedules))
+        for row, (sid, sched) in enumerate(self._schedules.items()):
+            self.list_widget.setItem(row, 0, QTableWidgetItem(sid[:20]))
+            self.list_widget.setItem(row, 1, QTableWidgetItem(sched.get("target", "")))
+            self.list_widget.setItem(row, 2, QTableWidgetItem(sched.get("cron", "")))
+            self.list_widget.setItem(row, 3, QTableWidgetItem("✅" if sched.get("enabled") else "❌"))
+            self.list_widget.setItem(row, 4, QTableWidgetItem("✅" if sched.get("notify") else "❌"))
+            
+            # Actions cell
+            actions_widget = QWidget()
+            actions_layout = QHBoxLayout(actions_widget)
+            actions_layout.setContentsMargins(4, 2, 4, 2)
+            actions_layout.setSpacing(4)
+            
+            toggle_btn = QPushButton("Disable" if sched.get("enabled") else "Enable")
+            toggle_btn.setObjectName("secondary")
+            toggle_btn.setFixedWidth(80)
+            toggle_btn.clicked.connect(lambda checked, s=sid: self._toggle_schedule(s))
+            actions_layout.addWidget(toggle_btn)
+            
+            del_btn = QPushButton("Delete")
+            del_btn.setObjectName("secondary")
+            del_btn.setFixedWidth(70)
+            del_btn.clicked.connect(lambda checked, s=sid: self._delete_schedule(s))
+            actions_layout.addWidget(del_btn)
+            
+            self.list_widget.setCellWidget(row, 5, actions_widget)
+    
+    def _toggle_schedule(self, schedule_id: str):
+        if schedule_id in self._schedules:
+            self._schedules[schedule_id]["enabled"] = not self._schedules[schedule_id]["enabled"]
+            _save_schedules(self._schedules)
+            
+            if self._schedules[schedule_id]["enabled"]:
+                self._add_job_to_scheduler(schedule_id, self._schedules[schedule_id])
+            else:
+                self._remove_job_from_scheduler(schedule_id)
+            
+            self._load_schedules_to_ui()
+    
+    def _delete_schedule(self, schedule_id: str):
+        reply = QMessageBox.question(
+            self, "Delete Schedule",
+            f"Delete schedule {schedule_id}?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self._remove_job_from_scheduler(schedule_id)
+            if schedule_id in self._schedules:
+                del self._schedules[schedule_id]
+                _save_schedules(self._schedules)
+                self._load_schedules_to_ui()
+    
+    def closeEvent(self, event):
+        """Shutdown scheduler on close."""
+        if self._scheduler and APSCHEDULER_AVAILABLE:
+            try:
+                self._scheduler.shutdown(wait=False)
+            except Exception:
+                pass
+        event.accept()
 
 
 # ─────────────────────────────────────────────────────────────────────────────

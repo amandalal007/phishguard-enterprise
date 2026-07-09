@@ -25,11 +25,11 @@ jobs:
         with:
           python-version: '3.11'
       - run: |
-          python -c "import ast; ast.parse(open('regexfunc.py').read())"
-          python -c "import ast; ast.parse(open('scanners.py').read())"
+          python -c "import ast; ast.parse(open('phisheyemain.py').read())"
+          python -c "import ast; ast.parse(open('phisheyescanners.py').read())"
       - run: |
-          python -c "from regexfunc import NLPPhishingScanner"
-          python -c "from scanners import SSLScanner"
+          python -c "from phisheyemain import NLPPhishingScanner"
+          python -c "from phisheyescanners import SSLScanner"
 
   package:
     runs-on: ubuntu-latest
@@ -40,6 +40,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install build
+      - run: pip install dnspython python-whois shodan
       - run: python -m build
       - uses: actions/upload-artifact@v4
         with:

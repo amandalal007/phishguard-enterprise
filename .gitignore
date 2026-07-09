@@ -34,6 +34,20 @@ htmlcov/
 *.onnx
 .phishguard_session.json
 
+# Datasets & local DB (large / user-specific)
+malicious_phish.csv
+*.db
+*.sqlite
+
+# Dev session notes
+SESSION_STATE.md
+
+# Toy / scratch / backup files (not part of the published project)
+tictac.py
+lab1.py
+main.py
+regexfunc_old.py
+
 # Config (user-specific - don't commit secrets)
 .env
 *.local

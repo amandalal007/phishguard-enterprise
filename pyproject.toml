@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "phishguard-enterprise"
 version = "1.0.0"
-description = "Cybersecurity phishing detection dashboard with ML, VirusTotal, RDAP, and CLI recon scanners"
+description = "PhishGuard Enterprise: ML-powered phishing detection dashboard with VirusTotal, RDAP, and CLI recon scanners"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.9"
 authors = [
-    {name = "PhishGuard Team", email = "team@phishguard.io"}
+    {name = "Aman Dalal", email = "amandalal1937@gmail.com"},
 ]
-keywords = ["phishing", "security", "cybersecurity", "scanner", "malware", "virustotal"]
+keywords = ["phishing", "security", "cybersecurity", "scanner", "malware", "virustotal", "osint", "threat-intel"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Information Technology",
@@ -48,10 +48,10 @@ extras = [
 ]
 
 [project.scripts]
-phishguard = "regexfunc:main"
+phishguard = "phisheyemain:main"
 
 [tool.setuptools]
-py-modules = ["regexfunc", "scanners"]
+py-modules = ["phisheyemain", "phisheyescanners"]
 
 [tool.black]
 line-length = 120

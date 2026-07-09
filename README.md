@@ -42,7 +42,7 @@ A **cybersecurity phishing detection dashboard** with ML-powered analysis, Virus
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourname/phishguard-enterprise.git
+git clone https://github.com/amandalal007/phishguard-enterprise.git
 cd phishguard-enterprise
 
 # Create virtual environment
@@ -106,7 +106,7 @@ API keys can also be set via Settings → API Keys in the app.
 
 ```bash
 # Run directly
-python regexfunc.py
+python phisheyemain.py
 
 # Or via installed entry point (if installed via pip)
 phishguard
@@ -115,8 +115,8 @@ phishguard
 ## Architecture
 
 ```
-regexfunc.py          # Main application (PyQt6 GUI, ML, core scanners)
-scanners.py           # Additional scanner modules + CLI wrappers
+phisheyemain.py          # Main application (PyQt6 GUI, ML, core scanners)
+phisheyescanners.py       # Additional scanner modules + CLI wrappers
 phishguard_config.json  # User settings (auto-generated)
 phishguard_model.joblib # ML model (auto-generated on first run)
 .env                  # API keys (create manually)
