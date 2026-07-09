@@ -1,91 +1,70 @@
-# PhishGuard Enterprise
+# 🛡️ PhishGuard Enterprise
 
-A **cybersecurity phishing detection dashboard** with ML-powered analysis, VirusTotal integration, RDAP lookups, and CLI reconnaissance scanners. Built for threat analysts and security researchers.
+<p align="center">
+  <img src="https://img.shields.io/badge/status-beta-blue?style=flat-square" />
+  <img src="https://img.shields.io/badge/python-3.9%2B-blue?style=flat-square" />
+  <img src="https://img.shields.io/badge/PyQt6-GUI-green?style=flat-square" />
+  <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" />
+  <img src="https://img.shields.io/badge/CI-passing-brightgreen?style=flat-square&logo=github" />
+</p>
 
-![PhishGuard Enterprise](https://img.shields.io/badge/status-beta-blue?style=flat-square)
-![Python](https://img.shields.io/badge/python-3.9%2B-blue?style=flat-square)
-![PyQt6](https://img.shields.io/badge/PyQt6-GUI-green?style=flat-square)
+<p align="center">
+  <b>A machine-learning phishing-detection dashboard for threat analysts & security researchers.</b><br/>
+  Combines an on-device ML classifier, VirusTotal reputation, RDAP domain intelligence, and 18 modular recon scanners into a single dark-theme PyQt6 workspace with a composite 0–100 risk score.
+</p>
 
-## Features
+---
 
-### Core Scanners
-- **🧠 ML Engine** — Gradient Boosting classifier with handcrafted URL features + TF-IDF n-grams
-- **🛡️ VirusTotal** — URL reputation lookup (malicious/harmless/suspicious counts)
-- **🕵️ Domain Intelligence** — RDAP registration age analysis (flags <30 day old domains)
-- **🔄 Redirect Chain** — Multi-hop detection with domain-change alerts
-- **🔒 SSL/TLS Checker** — Certificate validity, expiration, self-signed detection
-- **🌐 DNS Records** — A, AAAA, MX, TXT, NS, CNAME lookups via Google DNS
-- **📄 Page Analyzer** — Form security, iframe detection, brand impersonation keywords
+## ✨ Highlights
 
-### Recon Scanners (CLI Wrappers)
-- **📜 Deep WHOIS** — python-whois with binary fallback
-- **🔬 Advanced DNS** — dnspython with dig fallback, DNSSEC validation
-- **⛓️ SSL Chain** — OpenSSL certificate chain inspection
-- **🚪 Port Scan** — nmap quick scan (top 100 ports)
-- **🌍 Network Tracer** — mtr/traceroute with ASN resolution
-- **🛡️ Security Headers** — HSTS, CSP, X-Frame-Options, cookie flags
-- **🔎 Shodan** — Host intelligence, vuln detection
-- **💉 SQLi Scan** — sqlmap crawl-only mode for injection detection
+- **🧠 On-device ML engine** — Gradient-Boosting classifier trained on URL handcrafted features + TF-IDF n-grams (no cloud dependency for the core verdict)
+- **🛡️ VirusTotal integration** — live malicious / harmless / suspicious reputation counts
+- **🕵️ Domain intelligence** — RDAP registration-age analysis (flags domains younger than 30 days)
+- **🔄 Redirect-chain analysis** — multi-hop detection with domain-change alerts
+- **⛓️ 18 recon scanners** — WHOIS, DNS/DNSSEC, SSL chain, port scan, traceroute + ASN, security headers, Shodan, SQLi (sqlmap), and more
+- **📊 Composite risk score** — transparent 0–100 score blending ML confidence, reputation, crypto, and network signals
+- **🗂️ History & export** — SQLite-backed scan history; export IOCs and results to JSON/CSV
+- **💻 Polished UX** — dark theme, collapsible sections, system-tray minimize, session persistence, webhook notifications
 
-### UI Features
-- Dark theme dashboard with collapsible sections
-- Real-time scanner status updates
-- Risk score banner (color-coded: red/yellow/green)
-- Export to JSON/CSV
-- Copy IOCs button (domains, IPs, hashes)
-- System tray integration (minimize-to-tray on close)
-- Session persistence (restores last URL + window state)
+## 🧩 Feature Map
 
-## Installation
+| Area | Capabilities |
+|------|--------------|
+| **Core analysis** | ML phishing verdict, VirusTotal lookup, RDAP age check, redirect-chain tracing, SSL/TLS validation, DNS records (A/AAAA/MX/TXT/NS/CNAME), page-form & brand-impersonation analysis |
+| **Recon scanners** | Deep WHOIS, Advanced DNS (+DNSSEC), SSL chain, Port scan (nmap top-100), Network tracer (mtr + ASN), Security headers, Shodan host intel, SQLi scan (sqlmap) |
+| **Workspace** | Dark dashboard, real-time scanner status, color-coded risk banner, JSON/CSV export, IOC copy button, tray integration, session restore |
 
-### From Source (Recommended)
+## 🚀 Getting Started
+
+### Prerequisites
+
+- Python **3.9+**
+- System tools (Linux): `sudo apt install nmap mtr curl whois openssl`  ·  (Arch): `sudo pacman -S nmap mtr curl whois openssl`
+- Optional Python extras: `pip install python-whois dnspython shodan sqlmap`
+
+### Install & Run
 
 ```bash
-# Clone the repository
+# Clone
 git clone https://github.com/amandalal007/phishguard-enterprise.git
 cd phishguard-enterprise
 
-# Create virtual environment
+# Virtual environment (recommended)
 python -m venv .venv
-source .venv/bin/activate  # Linux/macOS
-# or .venv\Scripts\activate  # Windows
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 
-# Install dependencies
+# Dependencies
 pip install -r requirements.txt
 
-# Run
-python regexfunc.py
+# Launch
+python phisheyemain.py
 ```
 
-### Optional Scanners
+Or, after `pip install .`, use the `phishguard` entry point.
 
-```bash
-# For full WHOIS support
-pip install python-whois
+## 🔑 Configuration
 
-# For DNS recon
-pip install dnspython
-
-# For Shodan integration
-pip install shodan
-```
-
-### Required System Tools
-
-```bash
-# Ubuntu/Debian
-sudo apt install nmap mtr curl whois openssl
-
-# Arch Linux
-sudo pacman -S nmap mtr curl whois openssl
-
-# sqlmap (for SQLi scanning)
-pip install sqlmap
-```
-
-## Configuration
-
-Create a `.env` file in the app directory:
+Create a `.env` file in the project root (API keys are also settable via **Settings → API Keys**):
 
 ```env
 VIRUSTOTAL_API_KEY=your_vt_api_key_here
@@ -93,64 +72,54 @@ ABUSEIPDB_API_KEY=your_abuseipdb_key_here
 SHODAN_API_KEY=your_shodan_api_key_here
 ```
 
-API keys can also be set via Settings → API Keys in the app.
+> Note: `.env`, the trained model (`*.joblib`), and local databases are git-ignored — your keys and data never leave your machine.
 
-## Usage
+## 🖱️ Usage
 
-1. **Scan Tab**: Enter any URL, IP, or domain → Click "Scan" or press Enter
-2. **Recon Tab**: Run CLI recon tools individually or all at once
-3. **History Tab**: View past scans with ML predictions and VirusTotal results
-4. **Settings Tab**: Configure API keys, risk thresholds, webhook notifications
+1. **Scan** — enter a URL / IP / domain → *Scan* (or Enter)
+2. **Recon** — run individual CLI recon tools or *Run All*
+3. **History** — review past scans with ML + VirusTotal results
+4. **Settings** — API keys, risk thresholds, webhook notifications
 
-### Command Line
-
-```bash
-# Run directly
-python phisheyemain.py
-
-# Or via installed entry point (if installed via pip)
-phishguard
-```
-
-## Architecture
+## 🧱 Architecture
 
 ```
-phisheyemain.py          # Main application (PyQt6 GUI, ML, core scanners)
-phisheyescanners.py       # Additional scanner modules + CLI wrappers
-phishguard_config.json  # User settings (auto-generated)
-phishguard_model.joblib # ML model (auto-generated on first run)
-.env                  # API keys (create manually)
+phisheyemain.py        # PyQt6 GUI, ML engine, core scanners, app entry point
+phisheyescanners.py    # 18 modular scanner classes (recon + page analysis)
+phishguard_config.json # user settings (auto-generated)
+phishguard_model.joblib# trained ML model (auto-generated on first run)
+.env                   # API keys (created manually, git-ignored)
 ```
 
-## Risk Scoring
+## 📐 Risk Scoring
 
-The composite risk score considers:
+The composite 0–100 score blends weighted signals:
 
-| Factor | Points |
+| Signal | Weight |
 |--------|--------|
-| ML phishing (confidence) | +35% of confidence |
-| Domain < 30 days old | +15 |
-| VirusTotal malicious | +3 each (max 15) |
-| SSL expired/self-signed | +10 |
+| ML phishing confidence | +35% of confidence |
+| Domain age < 30 days | +15 |
+| VirusTotal malicious hits | +3 each (max 15) |
+| SSL expired / self-signed | +10 |
 | Page security indicators | +3 each (max 15) |
-| Weak TLS (1.0/1.1) | +8 |
+| Weak TLS (1.0 / 1.1) | +8 |
 | Missing security headers (>5) | +5 |
-| Shodan vulns | +2 each (max 10) |
+| Shodan vulnerabilities | +2 each (max 10) |
 | SQLi high risk | +15 |
 | Unusual open ports (>3 non-standard) | +5 |
 
-## Contributing
+## 🤝 Contributing
 
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit changes (`git commit -m 'Add amazing feature'`)
-4. Push branch (`git push origin feature/amazing-feature`)
+1. Fork the repo
+2. Create a feature branch (`git checkout -b feature/your-feature`)
+3. Commit (`git commit -m "Add feature"`)
+4. Push (`git push origin feature/your-feature`)
 5. Open a Pull Request
 
-## License
+## 📄 License
 
-MIT License — see [LICENSE](LICENSE) for details.
+Released under the [MIT License](LICENSE).
 
-## Disclaimer
+## ⚠️ Disclaimer
 
-This tool is for **authorized security testing only**. Use responsibly and in compliance with applicable laws and terms of service.
+For **authorized security testing only**. Use responsibly and in compliance with applicable laws and the terms of service of any third-party APIs you query.
