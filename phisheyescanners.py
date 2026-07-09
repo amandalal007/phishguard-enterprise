@@ -7,13 +7,11 @@ CLI: DeepWHOIS, AdvancedDNS, SSLChain, PortScan, NetworkTracer, SecHeaders, Shod
 import ssl
 import socket
 import hashlib
-import base64
-import json
 import re
 import os
 import tempfile
 import subprocess
-from datetime import datetime, timedelta
+from datetime import datetime
 from urllib.parse import urlparse
 from abc import ABC, abstractmethod
 
@@ -53,11 +51,9 @@ class SSLScanner(Scanner):
             fmt = "%b %d %H:%M:%S %Y %Z"
             try:
                 expires = datetime.strptime(not_after, fmt)
-                issued = datetime.strptime(not_before, fmt)
                 days_left = (expires - datetime.utcnow()).days
             except Exception:
                 expires = None
-                issued = None
                 days_left = None
 
             is_expired = days_left is not None and days_left < 0
@@ -901,7 +897,6 @@ class ShodanScanner(Scanner):
             return result
 
         try:
-            import shodan
             # Resolve domain to IP first (via our own DNS)
             import dns.resolver
             try:

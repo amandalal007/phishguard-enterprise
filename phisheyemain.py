@@ -1,9 +1,15 @@
 
 
-import sys, base64, warnings, os, re, math, json, hashlib, ssl, socket, csv
-from datetime import datetime, timedelta
+import sys
+import base64
+import warnings
+import os
+import re
+import math
+import json
+import csv
+from datetime import datetime
 from urllib.parse import urlparse
-from pathlib import Path
 
 # ── Auto-load .env file ────────────────────────────────────────────────────
 def _load_env():
@@ -117,7 +123,6 @@ def _save_schedules(schedules):
 
 
 import requests
-import pandas as pd
 import numpy as np
 from abc import ABC, abstractmethod
 
@@ -126,35 +131,21 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.pipeline import Pipeline, FeatureUnion
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.model_selection import cross_val_score
-from sklearn.metrics import classification_report
-import joblib
-
-warnings.filterwarnings("ignore")
-import pandas as pd
-import numpy as np
-from abc import ABC, abstractmethod
-
-from sklearn.ensemble import GradientBoostingClassifier
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.pipeline import Pipeline, FeatureUnion
-from sklearn.base import BaseEstimator, TransformerMixin
-from sklearn.model_selection import cross_val_score
-from sklearn.metrics import classification_report
 import joblib
 
 warnings.filterwarnings("ignore")
 
-from PyQt6.QtCore import (Qt, QThread, pyqtSignal, QSize, QTimer, QCloseEvent)
-from PyQt6.QtGui import (QColor, QPalette, QAction, QKeySequence, QIcon)
+
+warnings.filterwarnings("ignore")
+
+from PyQt6.QtCore import (Qt, QThread, pyqtSignal, QSize, QTimer)
+from PyQt6.QtGui import (QColor, QPalette, QAction, QIcon)
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QTabWidget, QLabel, QLineEdit, QPushButton, QFrame, QScrollArea,
     QFileDialog, QTableWidget, QTableWidgetItem, QHeaderView,
-    QProgressBar, QSizePolicy, QGridLayout, QMessageBox, QSplitter,
-    QComboBox, QTextEdit, QSpinBox, QCheckBox, QGroupBox, QFormLayout,
-    QStackedWidget, QToolButton, QDateTimeEdit, QTreeWidget, QTreeWidgetItem,
-    QInputDialog, QStatusBar, QMenuBar, QMenu, QDialog,
-    QDialogButtonBox, QProgressDialog, QTimeEdit,
+    QProgressBar, QMessageBox, QComboBox, QSpinBox, QCheckBox, QFormLayout,
+    QMenu,
 )
 from PyQt6.QtGui import QSystemTrayIcon
 
@@ -174,8 +165,6 @@ except ImportError:
 
 import matplotlib
 matplotlib.use("QtAgg")
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
-from matplotlib.figure import Figure
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1213,7 +1202,7 @@ class ReconTab(QWidget):
         # Scrollable results area
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setStyleSheet(f"QScrollArea {{ border:none; background:transparent; }}")
+        scroll.setStyleSheet("QScrollArea { border:none; background:transparent; }")
         self._scroll_widget = QWidget()
         self._results_layout = QVBoxLayout(self._scroll_widget)
         self._results_layout.setContentsMargins(0, 0, 0, 0)
@@ -1721,28 +1710,6 @@ class SettingsTab(QWidget):
 
 
 # ── Webhook notification helper ─────────────────────────────────────────────
-def send_webhook_notification(webhook_url: str, title: str, message: str, color: str = ACCENT) -> bool:
-    """Send a formatted webhook notification to Slack/Discord/Teams."""
-    if not webhook_url:
-        return False
-    try:
-        payload = {
-            "embeds": [{
-                "title": title,
-                "description": message,
-                "color": int(color.lstrip("#"), 16) if color.startswith("#") else 0x3d7aed,
-                "timestamp": datetime.utcnow().isoformat(),
-                "footer": {"text": "PhishGuard Enterprise"},
-            }]
-        } if "discord" in webhook_url.lower() else {
-            "text": f"*{title}*\n{message}",
-        }
-        res = requests.post(webhook_url, json=payload, timeout=10)
-        return res.status_code in (200, 204)
-    except Exception:
-        return False
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # MAIN WINDOW — System Tray + Session Persistence
 # ─────────────────────────────────────────────────────────────────────────────
